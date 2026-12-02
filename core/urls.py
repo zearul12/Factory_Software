@@ -14,6 +14,7 @@ from .views import (
     get_yarn_receive_details_ajax, save_yarn_receive_ajax,send_approval_knock_ajax
 )
 
+from .views.production.knitting_order_entry import get_knitting_order_list_ajax
 urlpatterns = [
     # Settings
     path('settings/', system_settings_view, name='system_settings'),
@@ -42,6 +43,7 @@ urlpatterns = [
     path('production/knitting/ajax/save-order/', save_knitting_order_ajax, name='save_knitting_order_ajax'),
     path('production/knitting/ajax/get-order/<str:sys_id>/', get_knitting_order_details_ajax, name='get_knitting_order_details_ajax'),
     path('production/knitting/ajax/order-action/', knitting_order_action_ajax, name='knitting_order_action_ajax'),
+    path('production/knitting/ajax/order-list/', get_knitting_order_list_ajax, name='get_knitting_order_list_ajax'),
 
 # Production Department -> Yarn Receive
     path('production/knitting/yarn-receive/', yarn_receive_entry_view, name='yarn_receive_entry'),

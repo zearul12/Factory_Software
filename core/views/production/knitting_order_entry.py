@@ -375,3 +375,117 @@ def knitting_order_action_ajax(request):
                 return JsonResponse({'status': 'success', 'msg': f'{order.job_no} placed on Hold!'})
         except KnittingOrder.DoesNotExist:
             return JsonResponse({'status': 'error', 'msg': 'Order not found!'})
+
+@login_required
+def get_knitting_order_list_ajax(request):
+    from django.utils import timezone
+
+    try:
+        page = int(request.GET.get('page', 1))
+        if page < 1:
+            page = 1
+    except (TypeError, ValueError):
+        page = 1
+
+    per_page = 50
+
+    f_sl = request.GET.get('sl', '').strip().lower()
+    f_job = request.GET.get('job_no', '').strip()
+    f_buyer = request.GET.get('buyer', '').strip()
+    f_style = request.GET.get('style', '').strip()
+    f_gauge = request.GET.get('gauge', '').strip()
+    f_po = request.GET.get('po', '').strip()
+    f_color = request.GET.get('color', '').strip()
+    f_qty = request.GET.get('order_qty', '').strip().lower()
+    f_date = request.GET.get('entry_date', '').strip().lower()
+    f_sys_id = request.GET.get('system_id', '').strip()
+    f_user = request.GET.get('entry_user', '').strip()
+
+    qs = KnittingOrder.objects.select_related('buyer', 'created_by').prefetch_related('colors').order_by('-id')
+
+    if f_job:
+        qs = qs.filter(job_no__icontains=f_job)
+    if f_buyer:
+        qs = qs.filter(buyer__buyer_name__icontains=f_buyer)
+    if f_style:
+        qs = qs.filter(style_no__icontains=f_style)
+    if f_gauge:
+        qs = qs.filter(gauge__icontains=f_gauge)
+    if f_po:
+        qs = qs.filter(po_numbers__icontains=f_po)
+    if f_color:
+        qs = qs.filter(colors__color_name__icontains=f_color).distinct()
+    if f_sys_id:
+        qs = qs.filter(system_id__icontains=f_sys_id)
+    if f_user:
+        qs = qs.filter(
+            Q(created_by__username__icontains=f_user) |
+            Q(created_by__first_name__icontains=f_user) |
+            Q(created_by__last_name__icontains=f_user)
+        )
+
+    def format_order_row(idx, o):
+        if o.created_at:
+            local_dt = timezone.localtime(o.created_at) if timezone.is_aware(o.created_at) else o.created_at
+            entry_date_str = local_dt.strftime('%d-%b-%Y %I:%M %p')
+        else:
+            entry_date_str = ''
+
+        user_str = (o.created_by.get_full_name().strip() or o.created_by.username) if o.created_by else '-'
+        color_str = ", ".join([c.color_name for c in o.colors.all()])
+        return {
+            'sl': idx,
+            'job_no': o.job_no or '',
+            'buyer': o.buyer.buyer_name if o.buyer else '',
+            'style': o.style_no or '',
+            'gauge': o.gauge or '',
+            'po': o.po_numbers or '',
+            'color': color_str,
+            'order_qty': o.total_order_qty or 0,
+            'entry_date': entry_date_str,
+            'system_id': o.system_id or '',
+            'entry_user': user_str,
+        }
+
+    if not f_qty and not f_date and not f_sl:
+        total_count = qs.count()
+        total_pages = max(1, (total_count + per_page - 1) // per_page)
+        if page > total_pages:
+            page = total_pages
+        start_idx = (page - 1) * per_page
+        end_idx = start_idx + per_page
+        page_orders = list(qs[start_idx:end_idx])
+        rows = [format_order_row(idx, o) for idx, o in enumerate(page_orders, start=start_idx + 1)]
+    else:
+        filtered_rows = []
+        for idx, o in enumerate(qs, start=1):
+            row = format_order_row(idx, o)
+            qty_str = str(row['order_qty'])
+            qty_comma_str = f"{row['order_qty']:,}"
+
+            if f_sl and f_sl not in str(idx):
+                continue
+            if f_qty and (f_qty not in qty_str.lower() and f_qty not in qty_comma_str.lower()):
+                continue
+            if f_date and f_date not in row['entry_date'].lower():
+                continue
+            filtered_rows.append(row)
+
+        total_count = len(filtered_rows)
+        total_pages = max(1, (total_count + per_page - 1) // per_page)
+        if page > total_pages:
+            page = total_pages
+        start_idx = (page - 1) * per_page
+        end_idx = start_idx + per_page
+        rows = filtered_rows[start_idx:end_idx]
+
+    return JsonResponse({
+        'status': 'success',
+        'orders': rows,
+        'page': page,
+        'per_page': per_page,
+        'total_count': total_count,
+        'total_pages': total_pages,
+        'has_next': page < total_pages,
+        'has_prev': page > 1,
+    })
